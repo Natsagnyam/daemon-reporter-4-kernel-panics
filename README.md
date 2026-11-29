@@ -1,5 +1,7 @@
 # daemon-reporter-4-kernel-panics (`daemond_detector`)
 
+![daemon-detector-Natska](jpeg/daemon-detector-Natska.png)
+
 External runtime fault monitor, sanitizer test harness, and `egui` telemetry viewer for native C applications on Linux.
 
 ## 1. Theoretical Foundations

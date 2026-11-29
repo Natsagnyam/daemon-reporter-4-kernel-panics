@@ -1,0 +1,38 @@
+.TH DAEMOND 1 "November 2026" "daemon-reporter-4-kernel-panics 0.1.0" "User Commands"
+.SH NAME
+daemond \- low-overhead runtime fault-detection daemon and shared-memory ring reporter
+.SH SYNOPSIS
+.B daemond
+.RI [ OPTIONS ]
+.SH DESCRIPTION
+.B daemond
+monitors runtime fault events written by processes linked or preloaded with
+.B libdaemond_hook.so
+and compiler sanitizer wrappers
+.RB ( daemond-cc-mem ,
+.BR daemond-cc-race )
+over a static cache-line-padded POSIX shared-memory ring buffer
+.RI ( /dev/shm/daemond_fault_ring_v1 ).
+.PP
+It captures and streams diagnostics for memory leaks, thread data races,
+out-of-memory hard faults, signal faults (\fBSIGSEGV\fR, \fBSIGBUS\fR, \fBSIGABRT\fR
+via an alternate signal stack), and kernel panic events to diagnostic consumers
+and the Rust
+.B egui
+viewer.
+.SH FILES
+.TP
+.I /dev/shm/daemond_fault_ring_v1
+Shared-memory ring buffer using power-of-two bitwise masking and cache-line
+isolation with zero heap allocation in the hot path.
+.TP
+.I /usr/bin/daemond
+Runtime fault-detection daemon binary.
+.TP
+.I /usr/lib/libdaemond_hook.so
+Shared-memory fault interceptor library.
+.SH SEE ALSO
+.BR daemond-egui (1),
+.BR valgrind (1)
+.SH AUTHOR
+Written by Natsagnyam Namkhai <nanyam22@gmail.com>.

@@ -50,6 +50,8 @@ int main(int argc, char **argv) {
         return trigger_real_kernel_panic();
     }
 
+    printf("\n\t\t [app4] is running \n");
+
     int fd = shm_open(SHM_NAME, O_RDWR, 0666);
     if (fd < 0) {
         perror("shm_open (is daemond running?)");

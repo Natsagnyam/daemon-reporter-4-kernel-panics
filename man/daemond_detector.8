@@ -1,0 +1,114 @@
+.TH DAEMOND_DETECTOR 8 "November 2026" "daemond 0.1" "System Administration Manual"
+.SH NAME
+daemond_detector \- dynamic runtime monitor for native C applications
+.SH SYNOPSIS
+.B daemond_detector
+.SH DESCRIPTION
+.B daemond_detector
+is an external runtime monitoring daemon for native C applications running on Linux.
+It observes live processes and threads via
+.IR /proc ,
+hardware memory watchpoints via
+.BR perf_event_open (2),
+and nanosecond timestamps via
+.BR clock_gettime (2)
+with
+.BR CLOCK_MONOTONIC ,
+publishing fault events to the shared-memory ring buffer
+.IR /dev/shm/daemond_fault_ring_v1 .
+.SH THEORETICAL FOUNDATIONS
+.SS Why a Plain Compiler Cannot Catch Runtime Bugs Alone
+A C compiler translates source statements into machine code before execution.
+It catches syntax errors, type mismatches, and static warnings, but memory leaks, pointer faults, and race conditions depend on runtime execution paths, dynamic allocations, and OS thread scheduling.
+.SS Compile-Time Sanitizers vs. External Runtime Observation
+Sanitizers such as AddressSanitizer (ASan), LeakSanitizer (LSan), and ThreadSanitizer (TSan) instrument code at compile time and check behavior at runtime using linked runtime libraries.
+.B daemond_detector
+observes running native C binaries from outside through kernel interfaces without modifying customer source code.
+.SS Memory Leak Detection (RSS Tracking)
+.B daemond_detector
+scans
+.I /proc/<pid>/exe
+and
+.I /proc/<pid>/comm
+to identify native C processes (excluding system daemons, desktop helpers, browsers, IDEs, and script/VM hosts) and reads
+.I /proc/<pid>/statm
+to track Resident Set Size (RSS) in OS pages.
+Sustained upward RSS growth is emitted as
+.B RAM_LEAK
+events.
+.SS Race Condition Detection (Per-TID Watchpoints & Touch Delay)
+For multi-threaded C processes (\fI/proc/<pid>/task/<tid>\fR),
+.B daemond_detector
+can register per-thread write watchpoints (\fBPERF_TYPE_BREAKPOINT\fR / \fBHW_BREAKPOINT_W\fR) via
+.BR perf_event_open (2)
+and sample memory words, comparing
+.B CLOCK_MONOTONIC
+timestamps across distinct threads.
+Un-serialized concurrent touches with
+.I delay_ns == 0
+indicate a race condition (\fBRACE_COND\fR), whereas
+.I delay_ns > 0
+reflects serialized access (such as a mutex or lock).
+.SH RUNTIME OPTIONS
+.TP
+.B perf_event_paranoid
+Controls whether unprivileged or privileged callers may open hardware watchpoints via
+.BR perf_event_open (2).
+Inspect
+.I /proc/sys/kernel/perf_event_paranoid
+or run with elevated privileges if hardware watchpoints require higher permission.
+.TP
+.B TSAN_OPTIONS
+Controls ThreadSanitizer behavior at runtime when testing binaries built with TSan, for example:
+.B TSAN_OPTIONS="halt_on_error=0:detect_leaks=0"
+.SH STEP-BY-STEP TEST INSTRUCTIONS
+.IP 1. 4
+Navigate to the project root:
+.B cd /home/natska/daemon-reporter-4-kernel-panics
+.IP 2. 4
+Build the detector and test binaries:
+.B make -j"$(nproc)"
+.IP 3. 4
+Start the standalone detector and UI viewer via
+.B ./setup_standalone.sh
+and
+.B ./run_standalone.sh
+(or run
+.B sudo ./build/daemond_detector
+when testing hardware RAM watchpoints).
+.IP 4. 4
+Prepare and run the C test applications using
+.B ./setup_C_apps.sh
+and
+.B ./run_C_apps.sh
+with runtime options such as
+.BR TSAN_OPTIONS="halt_on_error=0:detect_leaks=0" .
+.IP 5. 4
+Inspect reported
+.BR RAM_LEAK ,
+.BR RACE_COND ,
+.BR HARD_FAULT_OOB ,
+and
+.B KERNEL_PANIC
+events in
+.B egui-viewer
+using the
+.B ALL
+filter tab and chronological ordering toggle.
+.SH FILES
+.I /dev/shm/daemond_fault_ring_v1
+.br
+.I /proc/<pid>/exe
+.br
+.I /proc/<pid>/comm
+.br
+.I /proc/<pid>/statm
+.br
+.I /proc/<pid>/task/<tid>
+.br
+.I /proc/sys/kernel/perf_event_paranoid
+.SH SEE ALSO
+.BR daemond (1),
+.BR perf_event_open (2),
+.BR clock_gettime (2),
+.BR proc (5)

@@ -61,9 +61,21 @@ fn extract_json_i32(line: &str, key: &str) -> i32 {
     0
 }
 
+fn spawn_detector() -> Option<std::process::Child> {
+    let local_bin = "/home/natska/daemon-reporter-4-kernel-panics/build/daemond_detector";
+    if let Ok(child) = Command::new(local_bin).stdout(Stdio::piped()).spawn() {
+        return Some(child);
+    }
+    Command::new("daemond_detector")
+        .stdout(Stdio::piped())
+        .spawn()
+        .ok()
+}
+
 struct DaemondGuiApp {
     events: Arc<Mutex<Vec<FaultRecord>>>,
     filter: String,
+    newest_first: bool,
 }
 
 impl DaemondGuiApp {
@@ -72,11 +84,7 @@ impl DaemondGuiApp {
         let events_bg = Arc::clone(&events);
 
         thread::spawn(move || {
-            let child = Command::new("/home/natska/daemon-reporter-4-kernel-panics/build/daemond")
-                .stdout(Stdio::piped())
-                .spawn();
-
-            if let Ok(mut proc) = child {
+            if let Some(mut proc) = spawn_detector() {
                 if let Some(stdout) = proc.stdout.take() {
                     let reader = BufReader::new(stdout);
                     for line_res in reader.lines() {
@@ -105,6 +113,7 @@ impl DaemondGuiApp {
         Self {
             events,
             filter: "ALL".to_string(),
+            newest_first: false,
         }
     }
 }
@@ -113,7 +122,7 @@ impl eframe::App for DaemondGuiApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.heading("C Runtime & Kernel Panic Reporter (eGUI)");
+                ui.heading("C Runtime & Kernel Panic Reporter — Natska (Natsagnyam NAMKHAI)");
                 ui.separator();
                 for f in ["ALL", "KERNEL_PANIC", "RAM_LEAK", "RACE_COND", "HARD_FAULT_OOB"] {
                     if ui.selectable_label(self.filter == f, f).clicked() {
@@ -129,14 +138,52 @@ impl eframe::App for DaemondGuiApp {
         });
 
         egui::CentralPanel::default().show(ctx, |ui| {
+            ui.label(
+                egui::RichText::new(
+                    "Mission: Supporting Linus Torvalds and empowering deterministic, real-time C programming over heavy runtime abstractions."
+                )
+                .heading()
+                .strong(),
+            );
+            ui.horizontal_wrapped(|ui| {
+                ui.strong("Author: Natska (Natsagnyam NAMKHAI)");
+                ui.label("|");
+                ui.label("License: Open Source (GPL-2.0)");
+                if ui.button("Refresh Reports").clicked() {
+                    if let Ok(mut guard) = self.events.lock() {
+                        guard.retain(|ev| !(ev.app.trim().is_empty() && ev.pid == 0 && ev.ts == 0));
+                    }
+                    ctx.request_repaint();
+                }
+                let order_label = if self.newest_first {
+                    "Order: Newest First"
+                } else {
+                    "Order: Oldest First"
+                };
+                if ui.button(order_label).clicked() {
+                    self.newest_first = !self.newest_first;
+                    ctx.request_repaint();
+                }
+            });
+            ui.separator();
+
             let snapshot = self
                 .events
                 .lock()
                 .map(|g| g.clone())
                 .unwrap_or_default();
 
+            let ordered: Vec<&FaultRecord> = if self.newest_first {
+                snapshot.iter().rev().collect()
+            } else {
+                snapshot.iter().collect()
+            };
+
             egui::ScrollArea::vertical().show(ui, |ui| {
-                for ev in snapshot.iter().rev() {
+                for ev in ordered {
+                    if ev.app.trim().is_empty() && ev.pid == 0 && ev.ts == 0 {
+                        continue;
+                    }
                     if self.filter != "ALL" && ev.fault_type != self.filter {
                         continue;
                     }
@@ -167,7 +214,7 @@ fn main() -> eframe::Result<()> {
     let events = Arc::new(Mutex::new(Vec::new()));
     let native_options = eframe::NativeOptions::default();
     eframe::run_native(
-        "daemond-egui-rust",
+        "Mission: Supporting Linus Torvalds and empowering deterministic, real-time C programming over heavy runtime abstractions.",
         native_options,
         Box::new(move |cc| Ok(Box::new(DaemondGuiApp::new(cc, events)))),
     )
