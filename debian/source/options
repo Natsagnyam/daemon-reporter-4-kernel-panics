@@ -1,0 +1,2 @@
+tar-ignore = egui-viewer/target
+tar-ignore = build

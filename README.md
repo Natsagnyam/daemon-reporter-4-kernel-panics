@@ -1,69 +1,28 @@
-# daemon-reporter-4-kernel-panics
+# daemon-reporter-4-kernel-panics (`daemond_detector`)
 
-Runtime C/C++ fault-detection daemon (`daemond`), sanitizer/signal hooks (`libdaemond_hook.so`), compiler wrappers, and a Rust `eframe`/`egui` live viewer for catching RAM leaks, data races, out-of-RAM pointer hard faults, and kernel panic events at runtime.
+External runtime fault monitor, sanitizer test harness, and `egui` telemetry viewer for native C applications on Linux.
 
-## Architecture
+## 1. Theoretical Foundations
+- **Runtime vs. Static Compilation:** A compiler checks syntax, types, and static warnings ahead of execution, whereas heap leaks (`RAM_LEAK`), multi-threaded data races (`RACE_COND`), out-of-bounds/invalid pointer accesses (`HARD_FAULT_OOB`), and `KERNEL_PANIC` conditions depend on dynamic runtime execution state.
+- **Compile-Time Sanitizers (ASan, LSan, TSan):** AddressSanitizer/LeakSanitizer and ThreadSanitizer use incompatible shadow-memory layouts (requiring separate binaries) and cannot catch kernel panics or monitor unmodified third-party binaries without recompilation.
+- **External Zero-Instrumentation Monitoring (`daemond_detector`):** Scans `/proc/<pid>/exe` and `/proc/<pid>/comm`, monitors RSS growth via `/proc/<pid>/statm`, attaches per-thread hardware write watchpoints (`PERF_TYPE_BREAKPOINT` / `HW_BREAKPOINT_W`) via `perf_event_open(2)` across `/proc/<pid>/task/<tid>`, compares `CLOCK_MONOTONIC` nanosecond timestamps (`delay_ns == 0` vs. serialized `delay_ns > 0`), and publishes events to `/dev/shm/daemond_fault_ring_v1` for `egui-viewer`.
 
-* **Shared Memory Ring (`include/daemond_shm.h`)**: Static shared-memory ring buffer (`/dev/shm/daemond_fault_ring_v1`) with cache-line-padded producer/consumer control structs (`__attribute__((aligned(64))`) and power-of-2 bitwise `&` masking (`RING_MASK`), zero heap `malloc` in the ring path.
-* **Runtime Interceptor (`src/interceptor/libdaemond_hook.c`)**: Hooks `__sanitizer_report_error_summary` (LSan, TSan, ASan) and installs an alternate-stack (`sigaltstack`) handler for `SIGSEGV`, `SIGBUS`, and `SIGABRT`.
-* **Reporter Daemon (`src/daemon/daemond.cpp`)**: Initializes the POSIX shared-memory ring, scans `/var/log/kern.log` for prior `Kernel panic` / `BUG:` lines, and streams JSON fault frames to stdout.
-* **Rust eGUI Viewer (`egui-viewer/`)**: Spawns `build/daemond` and renders filterable fault cards (`KERNEL_PANIC`, `RAM_LEAK`, `RACE_COND`, `HARD_FAULT_OOB`).
+## 2. Step-by-Step Build & Test Instructions
+1. Build core and sanitizer targets:
+   `make -j"$(nproc)" && make sanitizers`
+2. Check hardware watchpoint permissions:
+   `cat /proc/sys/kernel/perf_event_paranoid`
+3. Start the detector and `egui-viewer`:
+   `./setup_standalone.sh && ./run_standalone.sh`
+4. Run C and sanitizer test suites:
+   `./setup_c_apps.sh && ./run_c_apps.sh`
+   `TSAN_OPTIONS="halt_on_error=0:detect_leaks=0" ./build/app2_tsan`
+5. Read the system manual page:
+   `man daemond_detector`
 
-## Build
-
+## 3. Ubuntu Launchpad PPA (`noble`)
 ```bash
-cd /home/natska/daemon-reporter-4-kernel-panics
-make
-To build the Rust eGUI viewer as well:
-
-Bash
-cd /home/natska/daemon-reporter-4-kernel-panics
-make egui-rust
-Test Instructions
-Option A: Live Rust eGUI View (Recommended)
-Terminal 1 — Launch the Rust eGUI viewer (starts build/daemond):
-
-Bash
-cd /home/natska/daemon-reporter-4-kernel-panics
-make egui-rust
-Terminal 2 — Trigger each fault test case:
-
-Bash
-cd /home/natska/daemon-reporter-4-kernel-panics
-
-# 1. RAM leak (app1.c)
-./build/app1 || true
-
-# 2. Data race condition (app2.c)
-TSAN_OPTIONS="halt_on_error=0:log_path=stderr" setarch x86_64 -R ./build/app2 || true
-
-# 3. Out-of-RAM pointer hard fault / SIGSEGV (app3.c)
-./build/app3 || true
-
-# 4. Safe KERNEL_PANIC frame to SHM (app4_panic.c)
-# WARNING: Only pass --really-panic inside a VM or isolated test host.
-./build/app4_panic
-Inspect in eGUI: Use the top filter buttons (ALL, KERNEL_PANIC, RAM_LEAK, RACE_COND, HARD_FAULT_OOB) or Clear to reset the list.
-
-Option B: CLI-Only Verification
-Terminal 1 — Run daemond directly:
-
-Bash
-cd /home/natska/daemon-reporter-4-kernel-panics
-./build/daemond
-Terminal 2 — Execute the test binaries:
-
-Bash
-cd /home/natska/daemon-reporter-4-kernel-panics
-./build/app1 || true
-TSAN_OPTIONS="halt_on_error=0:log_path=stderr" setarch x86_64 -R ./build/app2 || true
-./build/app3 || true
-./build/app4_panic
-Stop daemond: Press Ctrl+C in Terminal 1 to unlink /dev/shm/daemond_fault_ring_v1 and exit cleanly.
-
-Commit & Push README
-Bash
-cd /home/natska/daemon-reporter-4-kernel-panics
-git add README.md
-git commit -m "Add README with build and fault test instructions"
-git push origin main
+sudo add-apt-repository ppa:natska/kernel-panic-detector
+sudo apt update
+sudo apt install -y daemond-detector
+man daemond_detector

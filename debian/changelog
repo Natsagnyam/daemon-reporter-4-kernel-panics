@@ -1,5 +1,6 @@
-daemon-reporter-4-kernel-panics (0.1.0-1~ppa1~noble3) noble; urgency=medium
+daemon-reporter-4-kernel-panics (0.1.5~noble1) noble; urgency=medium
 
-  * Resolve include/build paths dynamically via $(pwd) in compiler wrappers.
+  * Bump version to avoid re-uploading a modified 0.1.4~noble1 tarball.
+  * Install daemond_detector and manpage under /usr/bin and /usr/share/man/man8.
 
- -- natska <nanyam22@gmail.com>  Thu, 26 Nov 2026 13:10:00 +0800
+ -- natska <nanyam22@gmail.com>  Sat, 28 Nov 2026 23:05:00 +0800

@@ -1,0 +1,6 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: daemon-reporter-4-kernel-panics
+
+Files: *
+Copyright: 2026 Natsagnyam Namkhai
+License: MIT
